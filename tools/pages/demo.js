@@ -97,6 +97,7 @@
       phones: [], calendars: [],
       homeAssistant: { url: null, token: null },
       obs: { enabled: true, url: 'ws://127.0.0.1:4455', password: null },
+      klipper: { enabled: true, printers: [{ name: 'Snapmaker U1', host: '192.168.1.50', port: 7125 }, { name: 'Voron', host: '192.168.1.51', port: 7125 }] },
     };
     c = JSON.parse(JSON.stringify(c, (_, v) => v === null ? undefined : v)); // the agent leaves unset (null) settings out
     store.set('pb-demo-config', c);
@@ -896,6 +897,21 @@
           item('mention', 'Alan', '#design', 7200000, '@demo which icon did we pick for the panel?'),
         ],
       } });
+    }
+    // Settings › Klipper printers › Test: Moonraker's answer as a printer that is ready would give it (the demo asks nothing)
+    if (path === '/api/klipper/test' && method === 'POST') return json({ ok: true, errorKind: null, klippyState: 'ready', version: 'v0.9.3' });
+    // Klipper printers: the agent's last read of each printer (made up; never an address or a key)
+    if (path === '/api/klipper') {
+      const tool = (temp, target, color, material, active = false) => ({ temp, target, color, material, active });
+      return json({ enabled: true, printers: [
+        { name: 'Snapmaker U1', state: 'connected', errorKind: null, updated: now() - 2000, job: {
+          status: 'printing', percent: 37, remainingSec: 9840, remainingAt: now() - 3000, elapsedSec: 5520, layer: 77, layers: 208,
+          file: 'Christmas Tree Keychain', message: null, bed: 35, bedTarget: 35, chamber: 33,
+          tools: [tool(33, 0, '#39FF14', 'PLA'), tool(221, 220, '#6F4C2F', 'PLA', true), tool(150, 170, '#E72F1D', 'PLA'), tool(33, 0, '#FFFFFF', 'PLA')] } },
+        { name: 'Voron', state: 'connected', errorKind: null, updated: now() - 4000, job: {
+          status: 'complete', percent: 100, remainingSec: null, remainingAt: null, elapsedSec: 7260, layer: 140, layers: 140,
+          file: 'Cable clips', message: null, bed: 41, bedTarget: 0, chamber: null, tools: [tool(48, 0, null, null, true)] } },
+      ] });
     }
     // the Steam library as the agent reads it from Steam's files: made-up games, covers drawn below
     if (path === '/api/steam/library') {
