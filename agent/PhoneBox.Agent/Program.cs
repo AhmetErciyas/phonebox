@@ -793,7 +793,7 @@ app.MapPost("/api/bambu/test", async (BambuPrinter body, ConfigStore cfg, Cancel
 app.MapGet("/api/klipper", (KlipperMonitor klipper, ConfigStore cfg) =>
     Results.Json(new { enabled = cfg.Get().Klipper.Enabled, printers = klipper.Snapshot() }));
 app.MapPost("/api/klipper/test", async (KlipperPrinter body, ConfigStore cfg, CancellationToken ct) =>
-    Results.Json(await KlipperMonitor.TestAsync(KlipperConfig.ForTest(body, cfg.Get().Klipper), ct)));
+    Results.Json(await KlipperMonitor.TestAsync(body, cfg.Get().Klipper, ct)));
 app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
     Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
 

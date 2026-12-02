@@ -68,12 +68,16 @@ public sealed class KlipperConfig
         return false;
     }
 
+    /// <summary>An IP address typed as the host that is not on the local network (a name is checked when it connects).</summary>
+    internal static bool NotLocalLiteral(string? host) =>
+        MqttConfig.CleanHost(host) is { } h && System.Net.IPAddress.TryParse(h, out var ip) && !IsLocal(ip);
+
     /// <summary>A usable printer (an address on the local network), cleaned; null when it is not one.</summary>
     internal static KlipperPrinter? Normalized(KlipperPrinter p)
     {
         var host = MqttConfig.CleanHost(p.Host);
         // the printer is on the local network: any other address is never one (a name is checked when it connects)
-        if (host is null || (System.Net.IPAddress.TryParse(host, out var ip) && !IsLocal(ip))) return null;
+        if (host is null || NotLocalLiteral(host)) return null;
         var key = p.ApiKey?.Trim();
         return new KlipperPrinter
         {

@@ -198,6 +198,8 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
     {
         public required string Signature;
         public required CancellationTokenSource Stop;
+        /// <summary>Cancels the link's run; a source already disposed (its run has ended) has nothing left to stop.</summary>
+        public void Cancel() { try { Stop.Cancel(); } catch (ObjectDisposedException) { } }
         public volatile string State = Connecting;
         public volatile string? ErrorKind;
         public long Updated;
@@ -213,6 +215,10 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
 
     private static readonly HttpClient Http = NewClient();
 
+    /// <summary>For tests: names that resolve to these addresses without asking DNS, so the address guard can be tested
+    /// with a name that resolves to an internet address. Empty outside the tests.</summary>
+    internal static readonly ConcurrentDictionary<string, IPAddress[]> TestNames = new(StringComparer.OrdinalIgnoreCase);
+
     private static HttpClient NewClient()
     {
         var handler = new SocketsHttpHandler
@@ -226,7 +232,9 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
             // within ConnectTimeout
             ConnectCallback = async (ctx, token) =>
             {
-                var addresses = IPAddress.TryParse(ctx.DnsEndPoint.Host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, token);
+                var host = ctx.DnsEndPoint.Host;
+                var addresses = IPAddress.TryParse(host, out var literal) ? [literal]
+                    : TestNames.TryGetValue(host, out var named) ? named : await Dns.GetHostAddressesAsync(host, token);
                 var local = addresses.Where(KlipperConfig.IsLocal).ToList();
                 if (local.Count == 0) throw new NotLocalException();
                 for (var i = 0; ; i++)
@@ -293,7 +301,7 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
                 foreach (var (key, link) in _links)
                     if (!wanted.TryGetValue(key, out var p) || Signature(p) != link.Signature)
                     {
-                        link.Stop.Cancel();
+                        link.Cancel();
                         _links.TryRemove(key, out _);
                     }
                 foreach (var (key, p) in wanted)
@@ -301,7 +309,10 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
                     if (_links.ContainsKey(key)) continue;
                     var link = new Link { Signature = Signature(p), Stop = CancellationTokenSource.CreateLinkedTokenSource(ct) };
                     _links[key] = link;
-                    _ = Task.Run(() => RunAsync(p, link, link.Stop.Token), CancellationToken.None);
+                    // the source is disposed once its run has ended, so a printer removed, renamed or changed leaves no
+                    // registration on the host's token
+                    _ = Task.Run(() => RunAsync(p, link, link.Stop.Token), CancellationToken.None)
+                        .ContinueWith(_ => link.Stop.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }
                 await Task.Delay(ConfigCheck, ct);
             }
@@ -309,7 +320,8 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
-            foreach (var link in _links.Values) link.Stop.Cancel();
+            // the host's token has already cancelled every linked source; this covers a loop that ended another way
+            foreach (var link in _links.Values) link.Cancel();
             _links.Clear();
         }
     }
@@ -410,6 +422,12 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
         for (; e is not null; e = e.InnerException) if (e is T t) return t;
         return null;
     }
+
+    /// <summary>Settings › Test for the row as typed: an address that is not on the local network answers "notLocal" before
+    /// anything is sent (the save would drop that printer, so the user learns why); otherwise as below.</summary>
+    internal static Task<KlipperTestResult> TestAsync(KlipperPrinter sent, KlipperConfig stored, CancellationToken ct) =>
+        KlipperConfig.NotLocalLiteral(sent.Host) ? Task.FromResult(new KlipperTestResult(false, "notLocal", null, null))
+            : TestAsync(KlipperConfig.ForTest(sent, stored), ct);
 
     /// <summary>Settings › Test: asks Moonraker for <c>/server/info</c> once.</summary>
     internal static async Task<KlipperTestResult> TestAsync(KlipperPrinter? p, CancellationToken ct)
