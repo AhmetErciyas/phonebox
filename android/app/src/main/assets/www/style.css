@@ -1557,7 +1557,6 @@ html.beat-4 .obs-pill.on .obs-led { box-shadow: 0 0 34px rgba(239, 68, 68, .9); 
   .kp-mini-sub { display: none; }
   .kp-head .mq-dot { display: none; }
 }
-}
 .w-slack { padding: 9px 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
 .sl-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; font-size: 13px; }
 .sl-kind { color: var(--cpu); font-weight: 700; text-align: center; }

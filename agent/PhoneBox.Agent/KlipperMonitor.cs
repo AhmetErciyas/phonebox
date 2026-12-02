@@ -12,8 +12,12 @@ namespace PhoneBox.Agent;
 /// </summary>
 public sealed record KlipperPrinterStatus(string Name, string State, string? ErrorKind, long? Updated, KlipperJob? Job);
 
-/// <summary>One tool head: its temperature, its target, the filament loaded in it (Snapmaker U1) and whether it is the one in use.</summary>
-public sealed record KlipperTool(double? Temp, double? Target, string? Color, string? Material, bool Active);
+/// <summary>
+/// One tool head: its number (0 for <c>extruder</c>, 1 for <c>extruder1</c>…, so the phone labels it T0, T1… even when a
+/// head without a temperature is left out), its temperature, its target, the filament loaded in it (Snapmaker U1) and
+/// whether it is the one in use.
+/// </summary>
+public sealed record KlipperTool(int Index, double? Temp, double? Target, string? Color, string? Material, bool Active);
 
 /// <summary>
 /// The printer's state. <paramref name="RemainingSec"/> is the agent's estimate of the time left when it read the
@@ -38,11 +42,14 @@ internal static class KlipperReport
     internal static readonly string[] BaseObjects = ["webhooks", "print_stats", "display_status", "virtual_sdcard", "heater_bed", "toolhead", "print_task_config"];
 
     /// <summary>The tool heads ("extruder", "extruder1"…) and a chamber sensor from the printer's object list, in order.</summary>
+    /// <summary>The tool head's number from Klipper's name for it: 0 for <c>extruder</c>, N for <c>extruderN</c>.</summary>
+    internal static int ToolNumber(string extruder) => extruder.Length == 8 ? 0 : int.Parse(extruder.AsSpan(8), CultureInfo.InvariantCulture);
+
     internal static (List<string> Extruders, string? Chamber) Pick(IEnumerable<string> objects)
     {
         var list = objects.ToList();
         var extruders = list.Where(o => o == "extruder" || (o.StartsWith("extruder", StringComparison.Ordinal) && int.TryParse(o.AsSpan(8), NumberStyles.None, CultureInfo.InvariantCulture, out _)))
-            .OrderBy(o => o.Length == 8 ? 0 : int.Parse(o.AsSpan(8), CultureInfo.InvariantCulture)).Take(8).ToList();
+            .OrderBy(ToolNumber).Take(8).ToList();
         // the Snapmaker U1 calls its chamber "cavity"; others name a sensor or a heater after the chamber
         var chamber = list.FirstOrDefault(o => o == "temperature_sensor cavity")
             ?? list.FirstOrDefault(o => (o.StartsWith("temperature_sensor ", StringComparison.Ordinal) || o.StartsWith("heater_generic ", StringComparison.Ordinal))
@@ -96,11 +103,12 @@ internal static class KlipperReport
         var colors = Array(task, "filament_color_rgba");
         var materials = Array(task, "filament_type");
         var present = Array(task, "filament_exist");
-        var tools = extruders.Select((name, i) =>
+        var tools = extruders.Select(name =>
         {
             var x = Obj(status, name);
+            var i = ToolNumber(name);
             var loaded = present is null || i >= present.Count || present[i].ValueKind != JsonValueKind.False;
-            return new KlipperTool(Temp(x, "temperature"), Temp(x, "target"),
+            return new KlipperTool(i, Temp(x, "temperature"), Temp(x, "target"),
                 loaded ? Color(colors, i) : null, loaded ? Item(materials, i, 12) : null, name == active);
         }).Where(t => t.Temp is not null).ToList();
         // a printer with one tool head shows no chips: the nozzle is just "the nozzle"
@@ -213,21 +221,31 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
             UseCookies = false,
             UseProxy = false,
             ConnectTimeout = TimeSpan.FromSeconds(4),
-            // the printer is on the local network: a name that resolves to an internet address is refused before anything is sent
+            // the printer is on the local network: a name that resolves to no local address is refused before anything is
+            // sent. Its local addresses are tried in turn (an unreachable IPv6 one before the IPv4 one that answers), all
+            // within ConnectTimeout
             ConnectCallback = async (ctx, token) =>
             {
                 var addresses = IPAddress.TryParse(ctx.DnsEndPoint.Host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, token);
-                var ip = addresses.FirstOrDefault(a => !WidgetFeedProxy.IsPublicAddress(a)) ?? throw new NotLocalException();
-                var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
+                var local = addresses.Where(KlipperConfig.IsLocal).ToList();
+                if (local.Count == 0) throw new NotLocalException();
+                for (var i = 0; ; i++)
                 {
-                    await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), token);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
+                    var socket = new Socket(local[i].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        await socket.ConnectAsync(new IPEndPoint(local[i], ctx.DnsEndPoint.Port), token);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (SocketException) when (i < local.Count - 1)
+                    {
+                        socket.Dispose(); // the next address; a cancel or the timeout ends it
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
                 }
             },
         };
@@ -402,7 +420,9 @@ public sealed class KlipperMonitor(ConfigStore config, ILogger<KlipperMonitor> l
             using var doc = await GetAsync(p, "/server/info", ct);
             var r = doc.RootElement.GetProperty("result");
             string? S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            return new(true, null, S("klippy_state"), S("moonraker_version"));
+            // Moonraker names itself in both; a server that answers 200 without them is something else on that port
+            if (S("klippy_state") is not { } state || S("moonraker_version") is not { } version) return new(false, "notMoonraker", null, null);
+            return new(true, null, state[..Math.Min(state.Length, 32)], version[..Math.Min(version.Length, 64)]);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {

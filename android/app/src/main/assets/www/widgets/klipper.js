@@ -20,10 +20,11 @@ function finishAt(ms) {
 
 /** One tool head: the filament's colour, the material and the temperature; the one in use stands out. */
 function tool(x, i) {
+  const n = Number.isInteger(x.index) ? x.index : i; // a head the printer gave no temperature for is left out: keep the others' numbers
   const swatch = h('i', 'kp-swatch');
   if (x.color) swatch.style.background = x.color;
   else swatch.classList.add('empty');
-  const chip = h('span', 'kp-tool', swatch, h('span', 'kp-tool-n', 'T' + i), h('b', null, temp(x.temp, x.target) || '—'));
+  const chip = h('span', 'kp-tool', swatch, h('span', 'kp-tool-n', 'T' + n), h('b', null, temp(x.temp, x.target) || '—'));
   if (x.material) chip.title = x.material;
   if (x.active) chip.classList.add('active');
   return chip;

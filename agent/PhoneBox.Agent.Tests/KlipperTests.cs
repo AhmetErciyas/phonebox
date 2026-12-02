@@ -44,12 +44,26 @@ public sealed class KlipperTests : IDisposable
         Assert.Equal(34, job.Chamber);
         Assert.Null(job.Message);
         Assert.Equal(4, job.Tools.Count);
+        Assert.Equal([0, 1, 2, 3], job.Tools.Select(t => t.Index));
         Assert.Equal(["#39FF14", "#6F4C2F", "#E72F1D", "#FFFFFF"], job.Tools.Select(t => t.Color));
         Assert.All(job.Tools, t => Assert.Equal("PLA", t.Material));
         Assert.Equal([false, true, false, false], job.Tools.Select(t => t.Active)); // toolhead.extruder is extruder1
         Assert.Equal(220, job.Tools[1].Temp);
         Assert.Equal(220, job.Tools[1].Target);
         Assert.Equal(1000, job.RemainingAt);
+    }
+
+    [Fact(DisplayName = "A tool head without a temperature is left out, and the others keep their numbers and filaments")]
+    public void ToolHeadsKeepTheirNumbers()
+    {
+        var status = JsonNode.Parse(U1Status().GetRawText())!.AsObject();
+        status["extruder1"]!.AsObject().Remove("temperature");
+        var job = KlipperReport.Parse(JsonDocument.Parse(status.ToJsonString()).RootElement, U1Extruders, null, null, 0)!;
+        Assert.Equal([0, 2, 3], job.Tools.Select(t => t.Index));
+        Assert.Equal(["#39FF14", "#E72F1D", "#FFFFFF"], job.Tools.Select(t => t.Color));
+        // a printer with a gap in its names (extruder, extruder2) numbers the heads by name
+        Assert.Equal(["extruder", "extruder2"], KlipperReport.Pick(["extruder2", "heater_bed", "extruder"]).Extruders);
+        Assert.Equal(2, KlipperReport.ToolNumber("extruder2"));
     }
 
     [Fact(DisplayName = "The time left starts from the slicer's estimate and leans on the real pace as the print goes on")]
@@ -92,6 +106,25 @@ public sealed class KlipperTests : IDisposable
         Assert.Null(odd.Tools.Single().Color);
     }
 
+    [Theory(DisplayName = "Only addresses on the local network are a printer's")]
+    [InlineData("192.168.1.35", true)]
+    [InlineData("10.0.0.5", true)]
+    [InlineData("172.16.0.1", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("169.254.10.1", true)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("fd12:3456::1", true)]
+    [InlineData("::ffff:192.168.1.35", true)]
+    [InlineData("8.8.8.8", false)]
+    [InlineData("100.64.1.2", false)]
+    [InlineData("64:ff9b::808:808", false)]
+    [InlineData("2001:4860::8888", false)]
+    [InlineData("224.0.0.251", false)]
+    [InlineData("0.0.0.0", false)]
+    public void LocalAddresses(string address, bool local) => Assert.Equal(local, KlipperConfig.IsLocal(IPAddress.Parse(address)));
+
     [Fact(DisplayName = "The tool heads come in order and the U1's cavity is its chamber")]
     public void PicksObjects()
     {
@@ -111,6 +144,8 @@ public sealed class KlipperTests : IDisposable
             Printers = [
                 new() { Name = "U1", Host = "192.168.1.35", ApiKey = " key " },
                 new() { Name = "Cloud", Host = "8.8.8.8" }, // an internet address is never a printer here
+                new() { Name = "NAT64", Host = "64:ff9b::808:808" }, // nor one that reaches it through NAT64
+                new() { Name = "CGNAT", Host = "100.64.1.2" }, // nor the carrier's side of a NAT
                 new() { Name = "U1", Host = "192.168.1.36", Port = 99999 },
                 new() { Host = "voron.local", Port = 80 },
                 new() { Name = "Bad", Host = "http://x/y" },
@@ -200,6 +235,12 @@ public sealed class KlipperTests : IDisposable
         moonraker.NotMoonraker = true;
         var other = await KlipperMonitor.TestAsync(new KlipperPrinter { Host = "127.0.0.1", Port = moonraker.Port, ApiKey = "k" }, CancellationToken.None);
         Assert.Equal("notMoonraker", other.ErrorKind);
+        // JSON with a "result" but without Moonraker's own fields is not Moonraker either
+        moonraker.NotMoonraker = false;
+        moonraker.Body = """{"result":{}}""";
+        var empty = await KlipperMonitor.TestAsync(new KlipperPrinter { Host = "127.0.0.1", Port = moonraker.Port, ApiKey = "k" }, CancellationToken.None);
+        Assert.False(empty.Ok);
+        Assert.Equal("notMoonraker", empty.ErrorKind);
         Assert.Equal("config", (await KlipperMonitor.TestAsync(null, CancellationToken.None)).ErrorKind);
     }
 
@@ -220,6 +261,7 @@ public sealed class KlipperTests : IDisposable
         public readonly ConcurrentQueue<string> PathsQueue = new();
         public readonly ConcurrentQueue<string?> KeysQueue = new();
         public volatile bool NotMoonraker;
+        public volatile string? Body; // answer this to everything, when set
         public List<string> Paths => [.. PathsQueue];
         public List<string?> Keys => [.. KeysQueue];
         public int Port => new Uri(_server.Prefixes.Single()).Port;
@@ -243,6 +285,7 @@ public sealed class KlipperTests : IDisposable
                 string body;
                 if (ctx.Request.Headers["X-Api-Key"] != _key) { ctx.Response.StatusCode = 401; body = """{"error":{"code":401}}"""; }
                 else if (NotMoonraker) body = "<html>router</html>";
+                else if (Body is { } fixedBody) body = fixedBody;
                 else body = path switch
                 {
                     "/server/info" => """{"result":{"klippy_connected":true,"klippy_state":"ready","moonraker_version":"v0.9.3"}}""",

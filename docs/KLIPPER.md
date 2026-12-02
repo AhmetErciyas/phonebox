@@ -27,15 +27,18 @@ that changes the printer, so it cannot start, pause, stop or change a print.
 
 <p align="center"><img src="screenshots/klipper-settings.png" width="780" alt="The Klipper printers card in Settings › General with one printer and the answer of Test"></p>
 
-Up to four printers can be added. An address on the internet is refused: the printer has to be on your local network
-(a name that resolves to an internet address is refused too, before anything is sent).
+Up to four printers can be added. The printer has to be on your local network: a private IPv4 address (`10.x`,
+`172.16–31.x`, `192.168.x`), a link-local one, an IPv6 unique local one (`fd…`) or this computer. Any other address is
+refused, and so is a name that resolves to none of these, before anything is sent. When a name resolves to several local
+addresses, they are tried in turn.
 
 ### API key
 
 Moonraker answers without a key from the addresses its `[authorization]` section trusts, which on most printers
 (the Snapmaker U1 included) covers the local network. If it asks for one (Test says so), enter Moonraker's API key in **API key**: Moonraker
 answers `GET /access/api_key` with it from an address it trusts, and Mainsail and Fluidd show it in their settings. The key is write-only, like the MQTT password: the settings page shows that one is
-saved but never gets it back, and it never reaches the phone or the log. Clear the field to remove it.
+saved but never gets it back, and it never reaches the phone or the log. **Remove the saved key**, under the printer,
+removes it when you save.
 
 ## What the widget shows
 
@@ -65,8 +68,9 @@ time and the tool head in use. At 2 × 2 it keeps the name, the percentage, the 
 
 A printer is asked only while a **Klipper printer** widget on an enabled page (or in an enabled Smart Stack) shows it:
 every 5 seconds, `/printer/objects/query` for the objects above, `/printer/objects/list` once per connection and the
-file's metadata once per file. With no such widget, with the setting off or the printer removed, nothing is sent. A
-printer that does not answer is tried again after 5 seconds, then 10, 20, 40 and every 60 seconds.
+file's metadata once per file. With no such widget, with the setting off or the printer removed, the agent does not
+ask it on its own. Only **Test** in Settings still asks `/server/info` once, when you press it, even before the setting
+is on. A printer that does not answer is tried again after 5 seconds, then 10, 20, 40 and every 60 seconds.
 
 The phone gets each printer's name, the connection's state (and only the kind of an error) and what the table above
 lists. It never gets the address, the port or the API key, and it never contacts the printer itself.

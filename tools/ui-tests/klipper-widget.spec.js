@@ -100,3 +100,38 @@ test('it speaks the panel language', async ({ page }) => {
   await expect(all.nth(0).locator('.kp-info')).toHaveText(/^Katman 77\/208/);
   await expect(all.nth(1).locator('.kp-status')).toHaveText('Bitti');
 });
+
+test('the widget follows the saved settings: off, and printers renamed', async ({ page }) => {
+  await open(page, { ...config(big()), klipper: { enabled: false, printers: [{ name: 'Snapmaker U1', host: '192.168.1.50', port: 7125 }] } });
+  await expect(page.locator('.w-klipper .empty')).toHaveText('Turn on Klipper printers in Settings › General');
+  await open(page, { ...config(big({ printer: 'Bench' })), klipper: { enabled: true, printers: [{ name: 'Bench', host: '192.168.1.50', port: 7125 }] } });
+  await expect(page.locator('.w-klipper .kp-name')).toHaveText('Bench');
+});
+
+// Settings › General › Klipper printers: the API key is write-only, so the page offers to remove a saved one
+async function openSettings(page, printers) {
+  await page.goto('/panel/style.css');
+  await page.evaluate((k) => { localStorage.clear(); localStorage.setItem('pb-demo-config', JSON.stringify({ display: { language: 'en', theme: 'default' }, pages: [], klipper: k })); },
+    { enabled: true, printers });
+  await page.goto('/settings/#general');
+}
+
+test('Remove the saved key sends an empty key, and typing then clearing the field keeps it removed', async ({ page }) => {
+  await openSettings(page, [{ name: 'U1', host: '192.168.1.50', port: 7125, apiKeySet: true }]);
+  const row = page.locator('#klipperPrinters .klipper-printer');
+  await expect(row.locator('input[type=password]')).toHaveAttribute('placeholder', '••••••••');
+  expect(await page.evaluate(() => 'apiKey' in cfg.klipper.printers[0])).toBe(false); // left out: the agent keeps it
+  await row.locator('.klipper-remove-key').click();
+  expect(await page.evaluate(() => cfg.klipper.printers[0].apiKey)).toBe('');
+  await expect(row.locator('.klipper-remove-key')).toHaveCount(0);
+  await expect(row.locator('input[type=password]')).toHaveAttribute('placeholder', 'API key (optional)');
+  await row.locator('input[type=password]').fill('x');
+  await row.locator('input[type=password]').fill('');
+  expect(await page.evaluate(() => cfg.klipper.printers[0].apiKey)).toBe('');
+});
+
+test('without a saved key there is nothing to remove', async ({ page }) => {
+  await openSettings(page, [{ name: 'U1', host: '192.168.1.50', port: 7125 }]);
+  await expect(page.locator('#klipperPrinters .klipper-printer')).toHaveCount(1);
+  await expect(page.locator('#klipperPrinters .klipper-remove-key')).toHaveCount(0);
+});
