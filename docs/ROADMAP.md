@@ -68,10 +68,6 @@ people who proposed or prototyped something are credited in the [changelog](../C
   output Listen to PC audio captures, so a virtual cable can feed only the phone (PR
   [#884](https://github.com/ersinkoc/phonebox/pull/884)). Playing on while another page is shown (its own option)
   and a lighter audio transport are judged after that step.
-- **Slack: toast and refresh** ([#949](https://github.com/ersinkoc/phonebox/issues/949)): the read-only list shipped in
-  [#901](https://github.com/ersinkoc/phonebox/pull/901); an optional toast for new items (sender and conversation only,
-  never the text) in [#954](https://github.com/ersinkoc/phonebox/pull/954), then a refresh button in
-  [#955](https://github.com/ersinkoc/phonebox/pull/955).
 - **Minimum size for Custom HTML widgets** ([#916](https://github.com/ersinkoc/phonebox/issues/916)): "Minimum width"
   and "Minimum height" options (grid cells, default the type's 1×1) that the layout editor and the config
   normalization use like a built-in widget's own minimum.
@@ -81,9 +77,6 @@ people who proposed or prototyped something are credited in the [changelog](../C
 - **Discord soundboard from the phone** ([#922](https://github.com/ersinkoc/phonebox/issues/922)): a Soundboard tab
   in the Side by side layout, through Discord's local RPC with the scopes mute and deafen already have; the list read
   only while the tab is shown, a sound played only with Control on and only from the list the agent read itself.
-- **WorkBuddy progress on the phone** ([#852](https://github.com/ersinkoc/phonebox/issues/852), PR
-  [#853](https://github.com/ersinkoc/phonebox/pull/853)): task progress, a change summary and a status light, read-only
-  from WorkBuddy's own files; task subjects and file names only while session titles are shared.
 - **Grafana values** ([#863](https://github.com/ersinkoc/phonebox/issues/863)): a "Grafana value" widget showing a
   chosen dashboard panel's current value with its unit and threshold colours, read by the agent with a Viewer token
   that never leaves the computer; off until set up, polled only while shown. Firing alerts later, read-only.
@@ -153,6 +146,11 @@ people who proposed or prototyped something are credited in the [changelog](../C
   marking ([#771](https://github.com/ersinkoc/phonebox/pull/771)) are in; next, off by default, notifications and a rule
   trigger when a WorkBuddy chat fails or finishes (a fresh pull request from current `main`, after
   [#703](https://github.com/ersinkoc/phonebox/pull/703)).
+- **Reliable WorkBuddy finish detection**: with WorkBuddy 5.11.3 the agent reads each chat's own files, and a file
+  without an explicit completion state is shown as busy or unknown — the finish and failed
+  toasts only fire when the file carries a `status` or `outcome` of `completed`, `stopped` or `failed`, so a row that
+  is still running does not toast "finished". When WorkBuddy writes such a state, the toast can fire from it without a
+  second source of truth ([#700](https://github.com/ersinkoc/phonebox/issues/700)).
 
 - **Popup pages** ([#941](https://github.com/ersinkoc/phonebox/issues/941), with
   [#942](https://github.com/ersinkoc/phonebox/issues/942)): a page shown over the current one, opened by a tap on a
@@ -188,9 +186,6 @@ people who proposed or prototyped something are credited in the [changelog](../C
   (`AlarmManager.nextAlarmClock`: usually the Clock app's, but any app can set one) with day and an optional countdown, a tap opens the Clock app's alarms, a **+** its
   new-alarm screen. Phone app only ("Only in the phone app" elsewhere), re-read every 15 s and when the panel shows
   again; the alarm never leaves the phone. The one new permission is the normal `SET_ALARM`.
-- **Choosing the source in Media remote** ([#1043](https://github.com/ersinkoc/phonebox/issues/1043)): an option, off
-  by default, for a compact row of the players the Control Deck already lists; a tap only chooses, through the same
-  `control-player` choice as the Media sources widget, and a pinned `player` option wins. No new endpoint or request.
 - **Page change animations** ([#1044](https://github.com/ersinkoc/phonebox/issues/1044)): Slide (today's behaviour,
   the default), Fade or Zoom for page changes no finger drags (dots, overview, keys, rules, idle return,
   `/api/goto`), off with `prefers-reduced-motion`; built on #1029, so an animated change never counts as a touch. The
@@ -208,11 +203,23 @@ people who proposed or prototyped something are credited in the [changelog](../C
   5-hour, weekly and monthly windows from OpenCode's usage endpoint, on the Grok card's rails: off by default, asked
   only while shown (at most every 5 minutes), the key read only from `OPENCODE_API_KEY`, `opencode.json` or `auth.json`
   (no SQLite), never logged or sent to the phone. Zen, a balance with no limit, stays out.
+- **Klipper printers** ([#1087](https://github.com/ersinkoc/phonebox/issues/1087)): a read-only widget for up to four
+  printers that run Moonraker (Snapmaker U1, Voron, …) on the local network, on the terms of #1064: off by default,
+  asked only while a widget shows a printer, a write-only API key, public addresses refused and nothing identifying
+  sent to the phone. Pull request [#1088](https://github.com/ersinkoc/phonebox/pull/1088) is under review.
+- **What is new before an update** ([#1090](https://github.com/ersinkoc/phonebox/issues/1090)): a **See changelog**
+  button in Settings › Updates with the notes between the installed version and the latest release, read from GitHub
+  only when the dialog opens and shown without HTML from the notes. Pull request
+  [#1092](https://github.com/ersinkoc/phonebox/pull/1092) is under review.
 
 ## Open for a contributor
 
 Agreed in principle, not being built in-house. Say so on the issue before starting.
 
+- **Media remote follow-ups** ([#1086](https://github.com/ersinkoc/phonebox/issues/1086)): after the source picker
+  (#1043), each judged on its own: application icons resolved once in the background and sent by reference, artwork
+  of the chosen session (opt-in where Windows thumbnail providers go online), a position display and seeking with
+  capability checks, and hiding the title while the controls keep their names.
 - **Audio devices card** ([#1037](https://github.com/ersinkoc/phonebox/issues/1037)): one panel-only widget with an
   Output and a Microphone section from the devices the agent already reports, reusing the rows and the default-device
   switching of the existing audio widgets (switching stays Windows-only), with their existing options. The separate
